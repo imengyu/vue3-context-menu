@@ -149,6 +149,8 @@ provide('globalGetMenuHostId', container.value.id);
 function onMenuKeyDown(e: KeyboardEvent) {
   let handled = true;
   //Handle keyboard event
+  if (e.key.startsWith('Arrow') || ['Home', 'End', 'Enter', 'Escape'].includes(e.key))
+    currentOpenedMenu.value?.flushPendingClose();
   switch(e.key) {
     case "Escape": {
       if (currentOpenedMenu.value?.isTopLevel() === false) {
