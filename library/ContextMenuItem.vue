@@ -323,6 +323,8 @@ function onClick(e: MouseEvent|KeyboardEvent) {
   }
   //Has submenu?
   if (hasChildren.value) {
+    if (!showSubMenu.value && e instanceof MouseEvent)
+      onMouseEnter(e, true);
     if (clickableWhenHasChildren.value) {
       if (typeof clickHandler.value === 'function')
         clickHandler.value(e);
@@ -331,6 +333,9 @@ function onClick(e: MouseEvent|KeyboardEvent) {
     else if (!showSubMenu.value)
       onMouseEnter();
   } else {
+    // An explicit selection should not wait for the hover delay.
+    if (menuContext.checkCloseOtherSubMenuTimeOut())
+      menuContext.closeOtherSubMenu();
     //Call hander from options
     if (typeof clickHandler.value === 'function') 
       clickHandler.value(e);
@@ -342,7 +347,7 @@ function onClick(e: MouseEvent|KeyboardEvent) {
   }
 }
 //MouseEnter handler: show item submenu
-function onMouseEnter(e?: MouseEvent) {
+function onMouseEnter(e?: MouseEvent, fromClick = false) {
   //Clear keyBoard focus style
   keyBoardFocusMenu.value = false;
 
@@ -351,6 +356,8 @@ function onMouseEnter(e?: MouseEvent) {
     menuContext.markActiveMenuItem(menuItemInstance);
 
     if (hasChildren.value) {
+      if (showSubMenu.value && menuContext.checkCloseOtherSubMenuTimeOut())
+        return;
       if (!e)
         menuContext.markThisOpenedByKeyBoard();
 
@@ -358,10 +365,9 @@ function onMouseEnter(e?: MouseEvent) {
         menuContext.addOpenedSubMenu(closeSubMenu);
         showSubMenu.value = true;
         nextTick(() => emit('subMenuOpen', menuItemInstance));
-      }, menuItemRef.value!);
+      }, e && !fromClick ? menuItemRef.value : undefined);
     } else {
-      menuContext.cancelPendingOpen();
-      menuContext.closeOtherSubMenu();
+      menuContext.closeOtherSubMenuWithTimeOut(menuItemRef.value);
     }
   }
 }

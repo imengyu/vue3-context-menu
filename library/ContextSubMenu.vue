@@ -25,6 +25,7 @@
           top: `${position.y}px`,
         }"
         data-type="ContextSubMenu"
+        @mouseenter="thisMenuInsContext.activateParentItem()"
         @click="onSubMenuBodyClick"
       >
         <ScrollRect 
@@ -112,6 +113,8 @@ export interface SubMenuContext {
   name: Ref<string>,
   el: Ref<HTMLElement|undefined>;
   isTopLevel: () => boolean;
+  activateParentItem: () => void;
+  flushPendingClose: () => void;
   closeSelfAndActiveParent: () => boolean,
   openCurrentItemSubMenu: () => boolean,
   closeCurrentSubMenu: () => void,
@@ -139,11 +142,11 @@ export interface SubMenuParentContext {
   //SubMenu mutex
   addOpenedSubMenu: (closeFn: () => void) => void;
   closeOtherSubMenu: () => void;
-  closeOtherSubMenuWithTimeOut: () => void;
+  closeOtherSubMenuWithTimeOut: (menuItemEl?: HTMLElement) => void;
   checkCloseOtherSubMenuTimeOut: () => boolean;
 
   //SubMenu delayed open
-  openSubMenuWithDelay: (openFn: () => void, menuItemEl: HTMLElement) => void;
+  openSubMenuWithDelay: (openFn: () => void, menuItemEl?: HTMLElement) => void;
   cancelPendingOpen: () => void;
 
   //Item control
@@ -307,6 +310,21 @@ const thisMenuInsContext : SubMenuContext = {
   el: menu,
   name: debugMenuItemName,
   isTopLevel: () => parentContext.getParentContext() === null,
+  activateParentItem: () => {
+    // Teleported submenus can be entered without crossing their direct parent.
+    if (menuItemInstance) {
+      parentContext.checkCloseOtherSubMenuTimeOut();
+      parentContext.cancelPendingOpen();
+      parentContext.markActiveMenuItem(menuItemInstance);
+      parentContext.getSubMenuInstanceContext()?.activateParentItem();
+    }
+  },
+  flushPendingClose: () => {
+    // If the pointer is over a leaf, handle the key in that leaf's menu.
+    if (parentContext.checkCloseOtherSubMenuTimeOut())
+      parentContext.closeOtherSubMenu();
+    parentContext.getSubMenuInstanceContext()?.flushPendingClose();
+  },
   closeSelfAndActiveParent: () => {
     const parent = thisMenuContext.getParentContext();
     if (parent) {
@@ -340,6 +358,12 @@ let isMenuItemDataCollectedFlag = false;
 
 //#region Menu control context
 
+function getSubMenuDelay() {
+  return openedSubMenuClose.length > 0
+    ? options.value.subMenuOpenDelay ?? MenuConstOptions.defaultSubMenuOpenDelay
+    : 0;
+}
+
 //provide menuContext for child use
 const thisMenuContext : SubMenuParentContext = {
   zIndex: zIndex + 1,
@@ -353,8 +377,7 @@ const thisMenuContext : SubMenuParentContext = {
     openedSubMenuClose.push(closeFn);
   },
   closeOtherSubMenu() {
-    openedSubMenuClose.forEach(k => k());
-    openedSubMenuClose.splice(0, openedSubMenuClose.length);
+    closeChildMenus();
     globalSetCurrentSubMenu(thisMenuInsContext);
   },
   checkCloseOtherSubMenuTimeOut() {
@@ -365,21 +388,25 @@ const thisMenuContext : SubMenuParentContext = {
     }
     return false;
   },
-  closeOtherSubMenuWithTimeOut() {
+  closeOtherSubMenuWithTimeOut(menuItemEl?: HTMLElement) {
+    cancelSubMenuTimers();
+    const delay = getSubMenuDelay();
+    if (delay === 0) {
+      this.closeOtherSubMenu();
+      return;
+    }
     leaveTimeout = setTimeout(() => {
       leaveTimeout = 0;
-      this.closeOtherSubMenu();
-    }, 200) as unknown as number;
+      if (!menuItemEl || menuItemEl.matches(':hover'))
+        this.closeOtherSubMenu();
+    }, delay) as unknown as number;
   },
-  openSubMenuWithDelay(openFn: () => void, menuItemEl: HTMLElement) {
-    if (pendingOpenTimeout) {
-      clearTimeout(pendingOpenTimeout);
-      pendingOpenTimeout = 0;
-    }
-    const delay = options.value.subMenuOpenDelay ?? MenuConstOptions.defaultSubMenuOpenDelay;
-    const hasOpenedSubMenu = openedSubMenuClose.length > 0;
+  openSubMenuWithDelay(openFn: () => void, menuItemEl?: HTMLElement) {
+    cancelSubMenuTimers();
+    const delay = getSubMenuDelay();
 
-    if (delay === 0 || !hasOpenedSubMenu) {
+    // Clicks and keyboard commands bypass the hover delay.
+    if (!menuItemEl || delay === 0) {
       this.closeOtherSubMenu();
       openFn();
     } else {
@@ -574,8 +601,16 @@ function doAdjustPosition() {
   });
 }
 
-function hideSolve() {
-  
+function cancelSubMenuTimers() {
+  thisMenuContext.checkCloseOtherSubMenuTimeOut();
+  thisMenuContext.cancelPendingOpen();
+}
+function closeChildMenus(destroying = false) {
+  cancelSubMenuTimers();
+  // Teleported children that stay mounted must be hidden with their parent.
+  if (!destroying)
+    openedSubMenuClose.forEach(k => k());
+  openedSubMenuClose.splice(0, openedSubMenuClose.length);
 }
 function showSolve() {
   //Set base position
@@ -610,7 +645,7 @@ function showSolve() {
 }
 
 watch(() => props.show, (v) => {
-  v ? showSolve() : hideSolve();
+  v ? showSolve() : closeChildMenus(props.destroyOnClose);
 })
 
 onMounted(() => {
@@ -621,6 +656,7 @@ onMounted(() => {
     doAdjustPosition();
 });
 onBeforeUnmount(() => {
+  cancelSubMenuTimers();
   mounted.value = false;
   if (menuItemInstance)
     menuItemInstance.getSubMenuInstance = () => undefined;

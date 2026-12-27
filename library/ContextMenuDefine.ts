@@ -321,9 +321,9 @@ export interface MenuOptions {
    */
   destroyOnClose ?: boolean;
   /**
-   * The delay time (in ms) before opening a submenu when hovering over a menu item
-   * that has children, only when another submenu is already open.
-   * Set to 0 to open immediately (no delay).
+   * Hover delay (in ms) before switching to a sibling's submenu or closing
+   * the current one if the sibling has no children. The first opens immediately.
+   * Set to 0 to disable the delay.
    *
    * Default: 200
    */
